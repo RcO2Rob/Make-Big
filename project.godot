@@ -1,0 +1,23 @@
+config_version=5
+
+[application]
+config/name="Make Big"
+config/version="0.4.16"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="godot/app_userdata/Big Slice"
+config/custom_user_dir_name.macos="Godot/app_userdata/Big Slice"
+config/custom_user_dir_name.windows="Godot/app_userdata/Big Slice"
+run/main_scene="res://pizza_box.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1294
+window/size/viewport_height=824
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.973, 0.937, 0.855, 1)

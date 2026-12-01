@@ -1,0 +1,5 @@
+/.godot/
+/builds/
+/sound/CUES.md
+.DS_Store
+__pycache__/
