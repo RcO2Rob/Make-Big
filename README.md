@@ -25,6 +25,4 @@ A physics-based food merge game built with Godot. Drop matching foods into a piz
 
 ## 运行与导出
 
-macOS 试玩包可在 [Releases](https://github.com/RcO2Rob/Make-Big/releases) 下载。
-
 在 Godot 4.7 中打开根目录的 `project.godot`，按 `F5` 运行。自行导出时，先创建 `builds/` 目录，再选用自带的 macOS 导出预设生成 `Make Big.app`。
