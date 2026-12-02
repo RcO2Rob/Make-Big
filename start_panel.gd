@@ -9,7 +9,8 @@ const BORDER = Color("d6ae7e")
 const CARD = Rect2(78, 84, 1014, 656)
 const ILLUSTRATION = Rect2(576, 138, 456, 496)
 const PLAY_BUTTON = Rect2(136, 596, 360, 61)
-const DESIGN_WIDTH = 1170.0
+const DESIGN_SIZE = Vector2(1170, 824)
+const BOMB_REWARD_RULE = "Earn 1 bomb every 1,000 points."
 
 signal play_requested
 
@@ -18,9 +19,10 @@ var text_font: Font
 var bold_font: Font
 var play_button: Button
 var layout_offset: Vector2
+var help_mode := false
 
 func _ready() -> void:
-	layout_offset.x = (size.x - DESIGN_WIDTH) * 0.5
+	layout_offset = (size - DESIGN_SIZE) * 0.5
 	play_button = Button.new()
 	play_button.text = "Start Game"
 	play_button.position = PLAY_BUTTON.position + layout_offset
@@ -50,16 +52,26 @@ func _ready() -> void:
 	play_button.pressed.connect(play_requested.emit)
 	play_button.grab_focus()
 
+func present(as_help: bool) -> void:
+	help_mode = as_help
+	play_button.text = "Resume Game" if help_mode else "Start Game"
+	show()
+	play_button.grab_focus()
+	queue_redraw()
+
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), MOSS)
-	for y in range(24, int(size.y), 28):
-		for x in range(24 + (y % 56), int(size.x), 56):
-			draw_circle(Vector2(x, y), 1.4, Color("426c5a"), true, -1, true)
+	if help_mode:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.10, 0.14, 0.12, 0.63))
+	else:
+		draw_rect(Rect2(Vector2.ZERO, size), MOSS)
+		for y in range(24, int(size.y), 28):
+			for x in range(24 + (y % 56), int(size.x), 56):
+				draw_circle(Vector2(x, y), 1.4, Color("426c5a"), true, -1, true)
 	draw_set_transform(layout_offset)
 	draw_style_box(_surface(Color("14392f"), 30), Rect2(CARD.position + Vector2(0, 10), CARD.size))
 	draw_style_box(_surface(CREAM, 30, Color("593b2b"), 2), CARD)
-	_text(Vector2(134, 236), "Make Big", 96, TOMATO, display_font)
-	_text(Vector2(138, 279), "Merge matching foods into a pizza.", 23, INK, bold_font)
+	_text(Vector2(134, 236), "How to play" if help_mode else "Make Big", 68 if help_mode else 96, TOMATO, display_font)
+	_text(Vector2(138, 279), "Drop and merge matching pieces." if help_mode else "Merge matching foods into a pizza.", 23, INK, bold_font)
 	draw_line(Vector2(138, 301), Vector2(496, 301), BORDER, 2.0, true)
 
 	_text(Vector2(138, 344), "Drop food", 29, INK, display_font)
@@ -76,10 +88,14 @@ func _draw() -> void:
 	_keycap(Rect2(291, 493, 39, 34), "E")
 	_text(Vector2(341, 517), "Tilt right", 18, MOSS, bold_font)
 	_text(Vector2(138, 560), "Each drop gives you one tilt.", 19, INK, text_font)
-	_centered(PLAY_BUTTON.get_center().x, 690, "Enter or Space to start", 16, MOSS, bold_font)
+	_centered(PLAY_BUTTON.get_center().x, 690, "H or Esc to resume" if help_mode else "Enter or Space to start", 16, MOSS, bold_font)
 
 	_draw_box_illustration()
-	_centered(ILLUSTRATION.get_center().x, 683, "F  Bomb     P  Restart     M  Sound", 16, MOSS, bold_font)
+	_centered(ILLUSTRATION.get_center().x, 659, BOMB_REWARD_RULE, 17, MOSS, bold_font)
+	var shortcuts := "F  Bomb     P  Restart     M  Sound"
+	if not help_mode:
+		shortcuts += "     H  Help"
+	_centered(ILLUSTRATION.get_center().x, 683, shortcuts, 16, MOSS, bold_font)
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_box_illustration() -> void:

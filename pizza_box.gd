@@ -11,20 +11,26 @@ const MUTED = Color("715849")
 const TOMATO = Color("ab382c")
 const CRUST = Color("d47f4e")
 const PAPER = Color("f6dcae")
-const CANVAS_SIZE = Vector2(1294, 824)
-const UI_RIGHT = CANVAS_SIZE.x - 52.0
-const PIVOT = Vector2(CANVAS_SIZE.x * 0.5, 445)
+const CANVAS_SIZE = Vector2(1090, 856)
 const BOX_WIDTH = 584.0 # Two fruit tarts fit on the floor with 20 pixels to spare.
+const BOX_FRAME = 28.0
+const MERGE_PANEL_WIDTH = 214.0
+const MERGE_PANEL_GAP = 48.0
+const CONTENT_WIDTH = BOX_WIDTH + BOX_FRAME * 2.0 + MERGE_PANEL_GAP + MERGE_PANEL_WIDTH
+const UI_LEFT = (CANVAS_SIZE.x - CONTENT_WIDTH) * 0.5
+const UI_RIGHT = UI_LEFT + CONTENT_WIDTH
+const MERGE_PANEL_X = UI_RIGHT - MERGE_PANEL_WIDTH
+const BOX_TOP = 141.0
+const PIVOT = Vector2(UI_LEFT + BOX_FRAME + BOX_WIDTH * 0.5, BOX_TOP + 332.0)
 const LEFT = PIVOT.x - BOX_WIDTH * 0.5
 const RIGHT = PIVOT.x + BOX_WIDTH * 0.5
-const BOX_TOP = 113.0
-const FLOOR = 740.0
+const FLOOR = BOX_TOP + 627.0
 const BOX_INTERIOR = Rect2(LEFT, BOX_TOP, BOX_WIDTH, FLOOR - BOX_TOP)
 const COLLISION_TOP = -1024.0
 const WALL_THICKNESS = 96.0
-const DROP_Y = 140.0
-const DROP_HEAD_CLEARANCE = 72.0
-const LIMIT = 192.0
+const DROP_Y = BOX_TOP + 27.0
+const DROP_HEAD_CLEARANCE = BOX_TOP - 41.0
+const LIMIT = BOX_TOP + 79.0
 const TILT_SECONDS = 0.88
 const TILT_ANGLE = 0.14
 const TILT_PUSH = 515.0
@@ -60,6 +66,10 @@ const GALAXY_REVEAL_SECONDS = 1.45
 const LEVEL_GOALS = [Food.Tier.PIZZA, Food.Tier.PARTY_CAKE, Food.Tier.FRUIT_TART]
 const POINTS_PER_TIER = 10
 const BOMB_SCORE_STEP = 1000
+const TRAINING_START_SCORE = BOMB_SCORE_STEP - POINTS_PER_TIER
+const TRAINING_AIM_DISTANCE = 68.0
+const TRAINING_TARGET_TOLERANCE = 25.0
+const LEVEL_START_SECONDS = 1.8
 const DROP_BAG = [
 	Food.Tier.CANDY, Food.Tier.CANDY, Food.Tier.CANDY,
 	Food.Tier.CANDY, Food.Tier.CANDY, Food.Tier.CANDY,
@@ -73,22 +83,25 @@ const BONUS_DROP_CHANCES = {
 }
 const BONUS_RAMP_DROPS = 24.0
 const BONUS_START_SCALE = 0.12
-const DROP_ZONE = Rect2(LEFT - 13, 110, BOX_WIDTH + 26, FLOOR - 100)
-const LEFT_BUTTON = Rect2(52, 416, 106, 48)
-const RIGHT_BUTTON = Rect2(170, 416, 106, 48)
-const SCORE_BOARD = Rect2(52, 511, 224, 65)
-const RESTART_BUTTON = Rect2(52, 594, 224, 43)
-const SOUND_BUTTON = Rect2(226, 20, 116, 32)
-const BOMB_BUTTON = Rect2(132, 648, 64, 64)
+const DROP_ZONE = Rect2(LEFT - 13, BOX_TOP - 3.0, BOX_WIDTH + 26, FLOOR - BOX_TOP + 13.0)
+const SCORE_BOARD = Rect2(UI_LEFT, 17, 342, 64)
+const HELP_BUTTON = Rect2(24, CANVAS_SIZE.y - 54, 96, 34)
+const RESTART_BUTTON = Rect2(UI_RIGHT - 103, 744, 103, 34)
+const SOUND_BUTTON = Rect2(MERGE_PANEL_X, 744, 103, 34)
+const BOMB_BUTTON = Rect2(RIGHT + BOX_FRAME - 64, 17, 64, 64)
 const REPLAY_BUTTON = Rect2(PIVOT.x - 87, 315, 174, 41)
-const CONTINUE_BUTTON = Rect2(PIVOT.x - 139, 315, 151, 41)
-const WIN_REPLAY_BUTTON = Rect2(PIVOT.x + 22, 315, 117, 41)
+const TRAINING_PANEL = Rect2(PIVOT.x - 231, BOX_TOP + 124, 462, 138)
+const TRAINING_INTRO_BUTTON = Rect2(PIVOT.x - 106, TRAINING_PANEL.position.y + 125, 212, 48)
+const WIN_PANEL = Rect2(PIVOT.x - 230, 185, 460, 234)
+const CONTINUE_BUTTON = Rect2(WIN_PANEL.position + Vector2(24, 151), Vector2(242, 57))
+const END_RUN_BUTTON = Rect2(WIN_PANEL.position + Vector2(278, 151), Vector2(158, 57))
 const GALAXY_REPLAY_BUTTON = Rect2(PIVOT.x - 87, 229, 174, 39)
 const CANCEL_RESTART_BUTTON = Rect2(PIVOT.x - 152, 371, 146, 43)
 const CONFIRM_RESTART_BUTTON = Rect2(PIVOT.x + 6, 371, 146, 43)
 
 enum Round { PLAYING, WON, LOST, GALAXY_WON }
 enum ClearEffect { IDLE, QUEUED, SCANNING }
+enum Training { NONE, INTRO, AIM_LEFT, AIM_RIGHT, TILT_LEFT, TILT_RIGHT, MERGE, BOMB, COMPLETE }
 
 var bodies: Array[RigidBody2D] = []
 var contacts: Array[Array] = []
@@ -105,12 +118,17 @@ var aim_x := PIVOT.x
 var round_state := Round.PLAYING
 var endless_mode := false
 var restart_prompt_open := false
+var training := Training.NONE
+var training_prompt_at := 0.0
+var level_start_at := -INF
+var training_target: RigidBody2D
 var progress_path := "user://progress.cfg"
 var score_path := "user://score.cfg"
 var level := 0
 var unlocked_level := 0
 var bomb_count := 0
 var bomb_earned_at := -10.0
+var bombs_earned := 0
 var clear_effect := ClearEffect.IDLE
 var clear_started_at := -10.0
 var clear_scan_step := 0
@@ -174,8 +192,69 @@ func _ready() -> void:
 	add_child(start_panel)
 
 func _begin_game() -> void:
+	if start_panel.visible and start_panel.help_mode:
+		# Resume between physics ticks so the next step flushes pending contacts first.
+		await get_tree().process_frame
+		if not start_panel.visible or not start_panel.help_mode:
+			return
+		_set_modal_pause(false)
+	else:
+		_start_training()
 	start_panel.hide()
 	queue_redraw()
+
+func _end_run() -> void:
+	game_audio.stop_music()
+	_start_level(0)
+	start_panel.present(false)
+
+func _start_training() -> void:
+	_start_level(0)
+	_set_training_step(Training.INTRO)
+	score = TRAINING_START_SCORE
+	_spawn_food(Food.Tier.SUSHI, Vector2(LEFT + 47, FLOOR - 36), Vector2.ZERO, 0.0)
+	_spawn_food(Food.Tier.WAFFLE, Vector2(LEFT + 144, FLOOR - 52), Vector2.ZERO, 0.0)
+	_spawn_food(Food.Tier.DONUT, Vector2(LEFT + 257, FLOOR - 44), Vector2.ZERO, 0.0)
+	_spawn_food(Food.Tier.BURGER, Vector2(RIGHT - 205, FLOOR - 63), Vector2.ZERO, 0.0)
+	_spawn_food(Food.Tier.HALF_PIZZA, Vector2(RIGHT - 78, FLOOR - 1), Vector2.ZERO, 0.0)
+
+func _set_training_step(step: Training) -> void:
+	training = step
+	training_prompt_at = game_time
+	if step == Training.AIM_LEFT:
+		aim_x = PIVOT.x
+	queue_redraw()
+
+func _track_training_aim() -> void:
+	if training == Training.AIM_LEFT and aim_x <= PIVOT.x - TRAINING_AIM_DISTANCE:
+		_set_training_step(Training.AIM_RIGHT)
+	elif training == Training.AIM_RIGHT and aim_x >= PIVOT.x + TRAINING_AIM_DISTANCE:
+		_set_training_step(Training.TILT_LEFT)
+		tilt_ready = true
+
+func _advance_training() -> void:
+	match training:
+		Training.TILT_LEFT, Training.TILT_RIGHT:
+			if tilt_ready or tilt_time > 0.0 or not is_zero_approx(tilt_angle):
+				return
+			if training == Training.TILT_LEFT:
+				_set_training_step(Training.TILT_RIGHT)
+				tilt_ready = true
+			else:
+				_set_training_step(Training.MERGE)
+				var radius: float = Food.RADII[Food.Tier.CANDY]
+				var point := _above_pile(Vector2(PIVOT.x, FLOOR - radius - 1.0), radius)
+				training_target = _spawn_food(Food.Tier.CANDY, point, Vector2.ZERO, 0.0)
+				training_target.freeze = true
+		Training.MERGE:
+			if bomb_count > 0:
+				training_target = null
+				_set_training_step(Training.BOMB)
+		Training.COMPLETE:
+			if game_time - clear_burst_at >= CLEAR_BURST_SECONDS + 1.0:
+				game_audio.stop_music()
+				_start_level(0)
+				level_start_at = game_time
 
 func _create_food_shapes() -> void:
 	for tier in range(Food.RADII.size()):
@@ -220,8 +299,9 @@ func _add_merge_points(tier: int) -> void:
 	var earned := floori(float(score) / BOMB_SCORE_STEP) - previous_milestone
 	if earned > 0:
 		bomb_count += earned
+		bombs_earned = earned
 		bomb_earned_at = game_time
-	if score <= best_score:
+	if training != Training.NONE or score <= best_score:
 		return
 	var saved_best := _read_best_score()
 	best_score = maxi(score, saved_best)
@@ -245,6 +325,11 @@ func _goal_tier() -> int:
 	return LEVEL_GOALS[level]
 
 func _restart() -> void:
+	if round_state == Round.LOST or round_state == Round.GALAXY_WON:
+		game_audio.stop_music()
+	training = Training.NONE
+	level_start_at = -INF
+	training_target = null
 	for body in bodies.duplicate():
 		_remove_food(body)
 	contacts.clear()
@@ -258,6 +343,7 @@ func _restart() -> void:
 	endless_mode = false
 	bomb_count = 0
 	bomb_earned_at = -10.0
+	bombs_earned = 0
 	clear_effect = ClearEffect.IDLE
 	clear_started_at = -10.0
 	clear_scan_step = 0
@@ -355,7 +441,7 @@ func _physics_process(delta: float) -> void:
 	if start_panel.visible or restart_prompt_open:
 		return
 	game_time += delta
-	if round_state == Round.PLAYING and drops_made > 0:
+	if training == Training.NONE and round_state == Round.PLAYING and drops_made > 0:
 		elapsed_time += delta
 	if clear_effect == ClearEffect.SCANNING:
 		_advance_clear_scan()
@@ -373,7 +459,9 @@ func _physics_process(delta: float) -> void:
 		_resolve_contacts()
 	if clear_effect == ClearEffect.QUEUED:
 		_begin_clear()
-	if round_state == Round.PLAYING:
+	if training != Training.NONE:
+		_advance_training()
+	elif round_state == Round.PLAYING:
 		if clear_effect != ClearEffect.SCANNING:
 			_check_overflow(delta)
 	else:
@@ -447,6 +535,7 @@ func _enter_space(center: Vector2, velocity: Vector2, spin: float) -> void:
 func _finish_galaxy(center: Vector2) -> void:
 	_burst_bodies(bodies.duplicate())
 	round_state = Round.GALAXY_WON
+	game_audio.play_ending(GameAudio.GALAXY_MUSIC)
 	galaxy_formed_at = game_time
 	galaxy_origin = center.clamp(BOX_INTERIOR.position, BOX_INTERIOR.end)
 	queue.clear()
@@ -559,6 +648,8 @@ func _fire_clear() -> void:
 	clear_motion.clear()
 	clear_effect = ClearEffect.IDLE
 	overflow = 0.0
+	if training == Training.BOMB:
+		_set_training_step(Training.COMPLETE)
 
 func _recent_merge_depth(body: RigidBody2D) -> int:
 	return int(body.get_meta("merge_depth")) if game_time - float(body.get_meta("born")) < 0.65 else 0
@@ -575,6 +666,7 @@ func _check_overflow(delta: float) -> void:
 	if overflow >= OVERFLOW_SECONDS:
 		round_state = Round.LOST
 		tilt_time = 0.0
+		game_audio.play_ending(GameAudio.BOX_FULL_MUSIC)
 
 func _food_top(body: RigidBody2D) -> float:
 	var tier := _tier(body)
@@ -589,6 +681,8 @@ func _food_top(body: RigidBody2D) -> float:
 
 func _drop() -> void:
 	if round_state != Round.PLAYING or _clear_animating() or drop_cooldown > 0.0:
+		return
+	if training != Training.NONE and not _training_can_drop():
 		return
 	var point := _drop_point()
 	if _spawn_blocked(point):
@@ -627,15 +721,24 @@ func _drop_point() -> Vector2:
 	var tier := queue[0]
 	var radius: float = Food.RADII[tier]
 	var point := Vector2(_clamped_aim(), maxf(DROP_Y, _drop_head_clearance() + radius))
+	if _training_can_drop():
+		point.x = training_target.position.x
+		return _above_pile(point, radius)
 	if tier < Food.Tier.SUSHI:
 		return point
 	# Large pieces enter above the pile so a crowded box cannot trap the queue.
+	return _above_pile(point, radius)
+
+func _above_pile(point: Vector2, radius: float) -> Vector2:
 	for body in bodies:
 		var reach: float = radius + Food.RADII[_tier(body)] + 3.0
 		var horizontal := absf(point.x - body.position.x)
 		if horizontal < reach:
 			point.y = minf(point.y, body.position.y - sqrt(reach * reach - horizontal * horizontal))
 	return point
+
+func _training_can_drop() -> bool:
+	return training == Training.MERGE and drops_made == 0 and is_instance_valid(training_target) and absf(aim_x - PIVOT.x) <= TRAINING_TARGET_TOLERANCE
 
 func _spawn_blocked(point: Vector2) -> bool:
 	var tier := queue[0]
@@ -657,6 +760,8 @@ func _clamped_aim() -> float:
 func _tilt(direction: int) -> void:
 	if round_state != Round.PLAYING or _clear_animating() or not tilt_ready or tilt_time > 0.0:
 		return
+	if training != Training.NONE and not ((training == Training.TILT_LEFT and direction == -1) or (training == Training.TILT_RIGHT and direction == 1)):
+		return
 	tilt_direction = direction
 	tilt_time = TILT_SECONDS
 	tilt_ready = false
@@ -665,28 +770,34 @@ func _box_point(point: Vector2) -> Vector2:
 	return PIVOT + (point - PIVOT).rotated(-tilt_angle)
 
 func _level_tab(index: int) -> Rect2:
-	var width := 137.0
-	var step := 149.0
-	var group_width := width + (LEVEL_GOALS.size() - 1) * step
-	return Rect2((CANVAS_SIZE.x - group_width) * 0.5 + index * step, 20, width, 32)
+	var gap := 8.0
+	var width := (MERGE_PANEL_WIDTH - (LEVEL_GOALS.size() - 1) * gap) / LEVEL_GOALS.size()
+	return Rect2(MERGE_PANEL_X + index * (width + gap), 47, width, 34)
 
 func _request_restart() -> void:
 	restart_prompt_open = true
-	process_mode = Node.PROCESS_MODE_ALWAYS
-	get_tree().paused = true
-	queue_redraw()
+	_set_modal_pause(true)
 
 func _dismiss_restart_prompt(confirmed: bool) -> void:
 	restart_prompt_open = false
-	get_tree().paused = false
-	process_mode = Node.PROCESS_MODE_INHERIT
+	_set_modal_pause(false)
 	if confirmed:
-		_start_level(0)
-	else:
-		queue_redraw()
+		if training == Training.NONE:
+			_start_level(0)
+		else:
+			_start_training()
+
+func _open_help() -> void:
+	_set_modal_pause(true)
+	start_panel.present(true)
+
+func _set_modal_pause(paused: bool) -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS if paused else Node.PROCESS_MODE_INHERIT
+	get_tree().paused = paused
+	queue_redraw()
 
 func _exit_tree() -> void:
-	if restart_prompt_open:
+	if restart_prompt_open or (start_panel.visible and start_panel.help_mode):
 		get_tree().paused = false
 
 func _restart_prompt_input(event: InputEvent) -> void:
@@ -706,6 +817,9 @@ func _restart_prompt_input(event: InputEvent) -> void:
 
 func _input(event: InputEvent) -> void:
 	if start_panel.visible:
+		if start_panel.help_mode and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_H, KEY_ESCAPE]:
+			get_viewport().set_input_as_handled()
+			_begin_game()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
 		game_audio.toggle_mute()
@@ -719,40 +833,46 @@ func _input(event: InputEvent) -> void:
 		mouse_aim = DROP_ZONE.has_point(point)
 		if mouse_aim:
 			aim_x = point.x
+			_track_training_aim()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var mouse: Vector2 = event.position
 		for index in range(LEVEL_GOALS.size()):
 			if _level_tab(index).has_point(mouse):
-				if index <= unlocked_level and index != level:
+				if training == Training.NONE and index <= unlocked_level and index != level:
 					_start_level(index)
 				return
 		if round_state == Round.WON and CONTINUE_BUTTON.has_point(mouse):
 			_continue_after_win()
-		elif round_state == Round.WON and WIN_REPLAY_BUTTON.has_point(mouse):
-			_start_level(0)
+		elif round_state == Round.WON and END_RUN_BUTTON.has_point(mouse):
+			_end_run()
 		elif round_state == Round.LOST and REPLAY_BUTTON.has_point(mouse):
 			_start_level(0)
 		elif round_state == Round.GALAXY_WON and not _galaxy_revealing() and GALAXY_REPLAY_BUTTON.has_point(mouse):
 			_start_level(0)
+		elif training == Training.INTRO and TRAINING_INTRO_BUTTON.has_point(mouse):
+			_set_training_step(Training.AIM_LEFT)
+		elif HELP_BUTTON.has_point(mouse):
+			_open_help()
 		elif RESTART_BUTTON.has_point(mouse):
 			_request_restart()
 		elif SOUND_BUTTON.has_point(mouse):
 			game_audio.toggle_mute()
 		elif BOMB_BUTTON.has_point(mouse):
 			_queue_clear()
-		elif LEFT_BUTTON.has_point(mouse):
-			_tilt(-1)
-		elif RIGHT_BUTTON.has_point(mouse):
-			_tilt(1)
 		elif DROP_ZONE.has_point(_box_point(mouse)):
 			aim_x = _box_point(mouse).x
+			_track_training_aim()
 			_drop()
 	elif event is InputEventKey and event.pressed:
 		if event.keycode in [KEY_LEFT, KEY_RIGHT]:
 			mouse_aim = false
 			var step := 8.0 if event.echo else 17.0
 			aim_x = clampf(aim_x + (step if event.keycode == KEY_RIGHT else -step), LEFT, RIGHT)
+			_track_training_aim()
 		elif not event.echo:
+			if training == Training.INTRO and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+				_set_training_step(Training.AIM_LEFT)
+				return
 			match event.keycode:
 				KEY_SPACE:
 					match round_state:
@@ -769,13 +889,14 @@ func _input(event: InputEvent) -> void:
 					_tilt(1)
 				KEY_F:
 					_queue_clear()
+				KEY_H:
+					_open_help()
 				KEY_P:
 					_request_restart()
 
 func _draw() -> void:
-	if start_panel.visible:
+	if start_panel.visible and not start_panel.help_mode:
 		return
-	_draw_left_panel()
 	_draw_right_panel()
 	draw_set_transform(PIVOT - PIVOT.rotated(tilt_angle), tilt_angle)
 	_draw_box()
@@ -784,16 +905,22 @@ func _draw() -> void:
 	_draw_aim()
 	for body in bodies:
 		_draw_food(body)
+	_draw_training_target()
 	_draw_merge()
 	_draw_clear_effect()
 	draw_set_transform(Vector2.ZERO)
-	_draw_timer()
+	_draw_scoreboard()
+	_draw_bomb_button()
 	_draw_easter_egg_banner()
-	_button(SOUND_BUTTON, "M   Sound off" if game_audio.muted else "M   Sound on", true)
-	for index in range(LEVEL_GOALS.size()):
-		var available := index <= unlocked_level
-		var title: String = Food.NAMES[LEVEL_GOALS[index]] if available else "Locked"
-		_button(_level_tab(index), "%d   %s" % [index + 1, title], available, index == level)
+	_draw_training_popup()
+	_button(HELP_BUTTON, "H   Help", true)
+	_button(SOUND_BUTTON, "Sound off" if game_audio.muted else "Sound on", true)
+	_button(RESTART_BUTTON, "Restart", true)
+	if training == Training.NONE:
+		_label(Vector2(MERGE_PANEL_X, 35), "LEVELS", 12, MUTED, bold_font)
+		for index in range(LEVEL_GOALS.size()):
+			var available := index <= unlocked_level
+			_button(_level_tab(index), str(index + 1), available, index == level)
 	if round_state != Round.PLAYING and not _galaxy_revealing():
 		_draw_result()
 	if restart_prompt_open:
@@ -804,47 +931,13 @@ func _draw_background(canvas: Node2D) -> void:
 	for y in range(22, int(CANVAS_SIZE.y), 14):
 		for x in range(20 + (y % 28), int(CANVAS_SIZE.x), 28):
 			canvas.draw_circle(Vector2(x, y), 0.72, Color("e9d7b7"), true, -1, true)
-	canvas.draw_line(Vector2(52, 61), Vector2(UI_RIGHT, 61), Color("d5bfa0"), 1.0)
-
-func _draw_left_panel() -> void:
-	_label(Vector2(52, 45), "SPACE MERGE" if space_mode else "FOOD MERGE", 14, TOMATO, bold_font)
-	_label(Vector2(49, 167), "Make", 76, INK, DISPLAY_FONT)
-	_label(Vector2(49, 239), "Big", 76, TOMATO, DISPLAY_FONT)
-	draw_rect(Rect2(52, 257, 56, 3), TOMATO)
-	_label(Vector2(52, 299), "Merge matching worlds." if space_mode else "Drop matching foods.", 18, INK, bold_font)
-	var goal_text := "Make a %s." % Food.NAMES[_goal_tier()]
-	if space_mode:
-		goal_text = "Easter Egg · Galaxy" if round_state == Round.GALAXY_WON else EASTER_EGG_TITLE
-	elif endless_mode:
-		goal_text = "Keep merging for points."
-	_label(Vector2(52, 324), goal_text, 17, MUTED)
-	_label(Vector2(52, 366), "Click the box to drop", 15, MUTED)
-	_label(Vector2(52, 387), "or aim with arrows and press Space.", 14, MUTED)
-	var available := tilt_ready and tilt_time <= 0.0 and round_state == Round.PLAYING and not _clear_animating()
-	_button(LEFT_BUTTON, "Q   Tilt left", available)
-	_button(RIGHT_BUTTON, "E   Tilt right", available)
-	var tilt_label := "One tilt per drop"
-	if _clear_animating():
-		tilt_label = "Tilt paused"
-	elif tilt_time > 0.0:
-		tilt_label = "Tilting left" if tilt_direction < 0 else "Tilting right"
-	elif available:
-		tilt_label = "Tilt ready"
-	elif not bodies.is_empty():
-		tilt_label = "Drop again to recharge"
-	if round_state == Round.PLAYING:
-		draw_circle(Vector2(57, 486), 3.5, TOMATO if available else Color("ba9d7a"), true, -1, true)
-		_label(Vector2(68, 491), tilt_label, 14, MUTED, bold_font)
-	_draw_scoreboard()
-	_button(RESTART_BUTTON, "P   Restart game", true)
-	_draw_bomb_button()
 
 func _draw_bomb_button() -> void:
 	var enabled := _can_clear()
 	var hover := enabled and BOMB_BUTTON.has_point(get_global_mouse_position())
 	var fill := Color("f4ebd8")
 	var border := Color("d9c5a6")
-	var ink := Color("a48d72")
+	var ink := Color("6d725d")
 	if enabled:
 		fill = Color("295243") if hover else CLEAR_INK
 		border = fill
@@ -875,27 +968,36 @@ func _draw_bomb_button() -> void:
 	var badge := Rect2(badge_center - Vector2(badge_width * 0.5, 11), Vector2(badge_width, 22))
 	draw_rect(badge, CLEAR_INK if bomb_count > 0 else Color("e9d9be"))
 	_center_label(badge_center.x, badge_center.y + 5.0, count_text, 14, SHEET if bomb_count > 0 else MUTED, bold_font)
+	var reward_age := game_time - bomb_earned_at
+	if reward_age < 2.4:
+		var reward := "+%d bomb" % bombs_earned if bombs_earned == 1 else "+%d bombs" % bombs_earned
+		var reward_width := bold_font.get_string_size(reward, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 24.0
+		var note := Rect2(BOMB_BUTTON.position.x - reward_width - 12.0, BOMB_BUTTON.position.y + 17.0, reward_width, 30.0)
+		var opacity := clampf((2.4 - reward_age) / 0.4, 0.0, 1.0)
+		draw_rect(note, Color(CLEAR_INK, opacity))
+		_center_label(note.get_center().x, note.position.y + 21.0, reward, 16, Color(SHEET, opacity), bold_font)
 
 func _draw_scoreboard() -> void:
 	draw_rect(SCORE_BOARD, Color("f1e1c3"))
 	draw_rect(SCORE_BOARD, Color("d8bd96"), false, 1.0)
-	draw_line(Vector2(164, 521), Vector2(164, 566), Color("d8bd96"), 1.0)
-	_label(Vector2(65, 532), "SCORE", 12, MUTED, bold_font)
-	_label(Vector2(177, 532), "BEST", 12, TOMATO, bold_font)
-	_label(Vector2(65, 560), str(score), 24, INK, DISPLAY_FONT)
-	_label(Vector2(177, 560), str(best_score), 24, TOMATO, DISPLAY_FONT)
-
-func _draw_timer() -> void:
+	for offset in [122.0, 232.0]:
+		var x: float = SCORE_BOARD.position.x + offset
+		draw_line(Vector2(x, SCORE_BOARD.position.y + 12), Vector2(x, SCORE_BOARD.end.y - 12), Color("d8bd96"), 1.0)
 	var minutes := floori(elapsed_time / 60.0)
 	var seconds := floori(elapsed_time) % 60
-	var clock_text := "%02d:%02d" % [minutes, seconds]
-	var clock_width := DISPLAY_FONT.get_string_size(clock_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
-	var clock_x := UI_RIGHT - clock_width
-	_label(Vector2(clock_x - 54.0, 44), "TIME", 13, TOMATO, bold_font)
-	_label(Vector2(clock_x, 46), clock_text, 21, INK, DISPLAY_FONT)
+	_draw_stat(16.0, "SCORE", str(score), 32, INK)
+	_draw_stat(138.0, "BEST", str(best_score), 26, TOMATO)
+	_draw_stat(248.0, "TIME", "%02d:%02d" % [minutes, seconds], 26, INK)
+
+func _draw_stat(offset: float, caption: String, value: String, font_size: int, color: Color) -> void:
+	var origin := SCORE_BOARD.position + Vector2(offset, 19)
+	_label(origin, caption, 12, MUTED, bold_font)
+	_label(origin + Vector2(0, 34), value, font_size, color, DISPLAY_FONT)
 
 func _draw_right_panel() -> void:
-	var panel_x := UI_RIGHT - 214.0
+	var panel_x := MERGE_PANEL_X
+	if training != Training.NONE:
+		return
 	if space_mode:
 		_label(Vector2(panel_x, 135), "SPACE MERGES", 13, EASTER_EGG_INK, bold_font)
 		for index in range(SPACE_TIERS.size()):
@@ -914,6 +1016,73 @@ func _draw_right_panel() -> void:
 		if tier < goal:
 			draw_line(Vector2(panel_x, row_y + 53), Vector2(UI_RIGHT, row_y + 53), Color("dec8a5"), 1.0)
 
+func _draw_training_popup() -> void:
+	if training == Training.NONE and game_time - level_start_at >= LEVEL_START_SECONDS:
+		return
+	var heading := ""
+	var title := ""
+	var lines: Array[String] = []
+	match training:
+		Training.NONE:
+			heading = "LEVEL 1"
+			title = "Game starts now!"
+			lines.assign(["Merge matching foods to make a pizza."])
+		Training.INTRO:
+			title = "Training level"
+			lines.assign(["Practise aiming, tilting the box, and using a bomb."])
+		Training.AIM_LEFT:
+			title = "Aim left"
+			lines.assign(["Move the mouse left inside the box,", "or press Left Arrow."])
+		Training.AIM_RIGHT:
+			title = "Aim right"
+			lines.assign(["Move the mouse right inside the box,", "or press Right Arrow."])
+		Training.TILT_LEFT:
+			title = "Tilt left"
+			lines.assign(["Press Q and watch the food roll left."])
+		Training.TILT_RIGHT:
+			title = "Tilt right"
+			lines.assign(["Press E and watch the food roll right."])
+		Training.MERGE:
+			title = "Reach 1,000 points"
+			lines.assign([StartPanel.BOMB_REWARD_RULE, "Aim at the marked candy, then click or press Space."])
+		Training.BOMB:
+			title = "Use a bomb"
+			lines.assign(["1,000 points earned you a bomb!", "Press F or click the bomb icon."])
+			if _clear_animating():
+				lines.assign(["The bomb is choosing what to clear."])
+		Training.COMPLETE:
+			title = "Training complete!"
+			lines.assign(["Get ready for level 1."])
+	if training >= Training.AIM_LEFT and training <= Training.BOMB:
+		heading = "STEP %d / 6" % (training - Training.AIM_LEFT + 1)
+	var age := game_time - (level_start_at if training == Training.NONE else training_prompt_at)
+	var progress := clampf(age / 0.23, 0.0, 1.0)
+	var lift := Vector2(0, -22.0 * pow(1.0 - progress, 3.0))
+	var panel := TRAINING_PANEL
+	if training == Training.INTRO:
+		panel.size.y = 195.0
+	panel.position += lift
+	draw_rect(Rect2(panel.position + Vector2(5, 7), panel.size), Color(0.25, 0.12, 0.06, 0.22))
+	draw_rect(panel, SHEET)
+	draw_rect(panel, TOMATO, false, 2.0)
+	if not heading.is_empty():
+		_center_label(PIVOT.x, panel.position.y + 28, heading, 13, TOMATO, bold_font)
+	_center_label(PIVOT.x, panel.position.y + 70, title, 34, INK, DISPLAY_FONT)
+	for index in range(lines.size()):
+		_center_label(PIVOT.x, panel.position.y + 97 + index * 22, lines[index], 16, MUTED, bold_font)
+	if training == Training.INTRO:
+		var button := TRAINING_INTRO_BUTTON
+		button.position += lift
+		_button(button, "Start training", true, true, 20)
+
+func _draw_training_target() -> void:
+	if training == Training.AIM_LEFT or training == Training.AIM_RIGHT:
+		var side := -1.0 if training == Training.AIM_LEFT else 1.0
+		var point := Vector2(PIVOT.x + side * (TRAINING_AIM_DISTANCE + 22.0), DROP_Y)
+		draw_arc(point, 25, 0.0, TAU, 32, CLEAR_INK, 2, true)
+	elif training == Training.MERGE and is_instance_valid(training_target):
+		draw_arc(training_target.position, 25, 0.0, TAU, 32, CLEAR_INK, 3, true)
+
 func _draw_tier_row(panel_x: float, row_y: float, tier: int, radius: float, highlighted: bool) -> void:
 	if highlighted:
 		draw_rect(Rect2(panel_x, row_y, UI_RIGHT - panel_x, 51), Color("e9ddec") if space_mode else Color("efddbb"))
@@ -923,15 +1092,15 @@ func _draw_tier_row(panel_x: float, row_y: float, tier: int, radius: float, high
 	_label(Vector2(panel_x + 69, row_y + 32), Food.NAMES[tier], 19, INK if highlighted else MUTED, bold_font)
 
 func _draw_box() -> void:
-	var outline := Rect2(LEFT - 28, 98, BOX_WIDTH + 56, FLOOR + 25 - 98)
-	draw_rect(Rect2(LEFT - 23, 108, BOX_WIDTH + 58, FLOOR + 31 - 108), Color(0.31, 0.15, 0.08, 0.12))
+	var outline := Rect2(LEFT - BOX_FRAME, BOX_TOP - 15, BOX_WIDTH + BOX_FRAME * 2.0, BOX_INTERIOR.size.y + 40)
+	draw_rect(Rect2(outline.position + Vector2(5, 10), outline.size + Vector2(2, -4)), Color(0.31, 0.15, 0.08, 0.12))
 	draw_rect(outline, CRUST)
 	draw_rect(outline, Color("8d432f"), false, 2.0)
-	draw_rect(Rect2(LEFT - 15, 110, BOX_WIDTH + 30, FLOOR + 13 - 110), Color("ac5537"))
+	draw_rect(Rect2(LEFT - 15, BOX_TOP - 3, BOX_WIDTH + 30, BOX_INTERIOR.size.y + 16), Color("ac5537"))
 	draw_rect(BOX_INTERIOR, SPACE_INK if space_mode else PAPER)
 	for x in range(int(LEFT) + 6, int(RIGHT) + 1, 13):
 		draw_line(Vector2(x, FLOOR + 2), Vector2(x, FLOOR + 11), Color("8f442e"), 1.0)
-	for y in range(123, int(FLOOR) + 1, 14):
+	for y in range(int(BOX_TOP) + 10, int(FLOOR) + 1, 14):
 		draw_line(Vector2(LEFT - 13, y), Vector2(LEFT - 3, y), Color("c16c46"), 1.0)
 		draw_line(Vector2(RIGHT + 3, y), Vector2(RIGHT + 13, y), Color("c16c46"), 1.0)
 	if round_state != Round.GALAXY_WON:
@@ -940,11 +1109,6 @@ func _draw_box() -> void:
 		_draw_star_field()
 	if round_state != Round.GALAXY_WON:
 		_draw_fill_line()
-	if not space_mode:
-		var stamp := Color(0.64, 0.31, 0.15, 0.12)
-		draw_arc(PIVOT + Vector2(0, 2), 101, 0, TAU, 72, stamp, 1.5, true)
-		draw_arc(PIVOT + Vector2(0, 2), 94, 0, TAU, 72, stamp, 1.0, true)
-		_center_label(PIVOT.x, PIVOT.y + 17, "Make Big", 34, stamp, DISPLAY_FONT)
 	for i in range(6):
 		draw_rect(Rect2(PIVOT.x - 36 + i * 11, FLOOR + 18 + (i % 2) * 3, 6, 3), Color("f3b684"))
 
@@ -962,7 +1126,7 @@ func _draw_galaxy() -> void:
 	var growth := smoothstep(0.0, GALAXY_REVEAL_SECONDS, age)
 	var radius := lerpf(20.0, BOX_WIDTH * 0.45, growth)
 	var margin := Vector2(radius, radius * 0.70) + Vector2(8, 8)
-	var center := galaxy_origin.lerp(Vector2(PIVOT.x, 497), growth)
+	var center := galaxy_origin.lerp(PIVOT + Vector2(0, 52), growth)
 	center = center.clamp(BOX_INTERIOR.position + margin, BOX_INTERIOR.end - margin)
 	Food.galaxy(self, center, radius, -0.5 + growth * 1.24 + age * 0.06, lerpf(0.45, 1.0, growth))
 
@@ -979,6 +1143,10 @@ func _draw_star_field() -> void:
 
 func _draw_aim() -> void:
 	if round_state != Round.PLAYING or _clear_animating():
+		return
+	if training != Training.NONE and training not in [Training.AIM_LEFT, Training.AIM_RIGHT, Training.MERGE]:
+		return
+	if training == Training.MERGE and drops_made > 0:
 		return
 	var point := _drop_point()
 	var blocked := _spawn_blocked(point)
@@ -1069,11 +1237,11 @@ func _draw_easter_egg_banner() -> void:
 	var age := game_time - easter_egg_found_at
 	if age >= EASTER_EGG_BANNER_SECONDS:
 		return
-	var banner := Rect2(PIVOT.x - 147, 67, 294, 28)
+	var banner := Rect2(PIVOT.x - 147, BOX_TOP - 49, 294, 28)
 	var opacity := clampf((EASTER_EGG_BANNER_SECONDS - age) / 0.45, 0.0, 1.0)
 	draw_rect(banner, Color(EASTER_EGG_INK, opacity))
 	draw_rect(banner, Color(Color("be8b6e"), opacity), false, 1.0)
-	_center_label(PIVOT.x, 88, EASTER_EGG_TITLE, 20, Color(SHEET, opacity), DISPLAY_FONT)
+	_center_label(PIVOT.x, banner.position.y + 21, EASTER_EGG_TITLE, 20, Color(SHEET, opacity), DISPLAY_FONT)
 
 func _draw_result() -> void:
 	if round_state == Round.GALAXY_WON:
@@ -1085,21 +1253,19 @@ func _draw_result() -> void:
 		_center_label(PIVOT.x, 211, "Final score  %d" % score, 16, SPACE_LIGHT, bold_font)
 		_button(GALAXY_REPLAY_BUTTON, "Play again", true, true)
 		return
-	var panel := Rect2(PIVOT.x - 153, 185, 306, 188)
-	var title := "Box is full"
-	var subtitle := "Food stayed above the fill line."
-	if round_state == Round.WON:
-		title = "All levels clear!"
-		subtitle = "The box still has a secret."
+	var won := round_state == Round.WON
+	var panel := WIN_PANEL if won else Rect2(PIVOT.x - 153, 185, 306, 188)
 	draw_rect(Rect2(panel.position + Vector2(5, 7), panel.size), Color(0.25, 0.12, 0.06, 0.18))
 	draw_rect(panel, SHEET)
 	draw_rect(panel, TOMATO, false, 2.0)
-	_center_label(PIVOT.x, 241, title, 32, TOMATO, DISPLAY_FONT)
-	_center_label(PIVOT.x, 279, subtitle, 17, INK, text_font)
-	if round_state == Round.WON:
-		_button(CONTINUE_BUTTON, "Space   Continue", true, true)
-		_button(WIN_REPLAY_BUTTON, "Play again", true)
+	if won:
+		_center_label(PIVOT.x, panel.position.y + 70, "All levels clear!", 46, TOMATO, DISPLAY_FONT)
+		_center_label(PIVOT.x, panel.position.y + 115, "The box still has a secret.", 24, INK, text_font)
+		_button(CONTINUE_BUTTON, "Continue challenge", true, true, 21)
+		_button(END_RUN_BUTTON, "End run", true, false, 21)
 	else:
+		_center_label(PIVOT.x, 241, "Box is full", 32, TOMATO, DISPLAY_FONT)
+		_center_label(PIVOT.x, 279, "Food stayed above the fill line.", 17, INK, text_font)
 		_button(REPLAY_BUTTON, "Try again", true, true)
 
 func _draw_restart_prompt() -> void:
@@ -1108,12 +1274,13 @@ func _draw_restart_prompt() -> void:
 	draw_rect(Rect2(panel.position + Vector2(5, 7), panel.size), Color(0.25, 0.12, 0.06, 0.18))
 	draw_rect(panel, SHEET)
 	draw_rect(panel, TOMATO, false, 2.0)
-	_center_label(PIVOT.x, 309, "Restart from level 1?", 30, TOMATO, DISPLAY_FONT)
+	var title := "Restart from level 1?" if training == Training.NONE else "Restart training?"
+	_center_label(PIVOT.x, 309, title, 30, TOMATO, DISPLAY_FONT)
 	_center_label(PIVOT.x, 344, "Your current run will be lost.", 17, INK, text_font)
 	_button(CANCEL_RESTART_BUTTON, "Esc   Cancel", true)
 	_button(CONFIRM_RESTART_BUTTON, "Enter   Restart", true, true)
 
-func _button(box: Rect2, content: String, enabled: bool, primary: bool = false) -> void:
+func _button(box: Rect2, content: String, enabled: bool, primary: bool = false, font_size: int = 15) -> void:
 	var hover := enabled and box.has_point(get_global_mouse_position())
 	var fill := Color("f2e3c7") if enabled else Color("f6ecd8")
 	var border := Color("bc9a73") if enabled else Color("decbac")
@@ -1124,7 +1291,7 @@ func _button(box: Rect2, content: String, enabled: bool, primary: bool = false) 
 		color = SHEET
 	draw_rect(box, fill)
 	draw_rect(box, border, false, 1.0)
-	_center_label(box.get_center().x, box.get_center().y + 5, content, 15, color, bold_font)
+	_center_label(box.get_center().x, box.get_center().y + font_size / 3.0, content, font_size, color, bold_font)
 
 func _label(point: Vector2, content: String, size: int, color: Color, font: Font = null) -> void:
 	draw_string(text_font if font == null else font, point, content, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)

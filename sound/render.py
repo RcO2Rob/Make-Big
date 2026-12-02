@@ -27,6 +27,19 @@ GUITAR_BARS = [
 ]
 FIRST_PASS_PICKUPS = {1: 57, 3: 59, 5: 57, 7: 61, 9: 59}
 
+# Seconds, MIDI pitch, touch. The endings share the fingerpicked guitar with the loop.
+BOX_FULL = [
+    (.36, 65, .68), (.93, 64, .57), (1.56, 62, .64),
+    (2.34, 58, .57), (2.46, 60, .54), (3.16, 57, .60),
+    (4.18, 50, .64), (4.32, 57, .46), (4.50, 62, .49), (4.71, 65, .38),
+]
+GALAXY_COMPLETE = [
+    (.24, 57, .62), (.50, 62, .68), (.79, 66, .64), (1.09, 69, .76),
+    (1.83, 55, .52), (2.14, 62, .62), (2.42, 67, .64), (2.74, 71, .71),
+    (3.43, 57, .56), (3.71, 64, .62), (4.00, 69, .67), (4.28, 73, .62),
+    (4.88, 50, .65), (5.02, 57, .54), (5.16, 66, .62), (5.36, 74, .69),
+]
+
 
 def midi(note):
     return 440 * 2 ** ((note - 69) / 12)
@@ -69,6 +82,35 @@ def music(final):
     room = dsp.space(.47 if final else .70, .013, .83, .61, seed=34)
     mix = dsp.reverb(guitar, room, -24 if final else -20, 205, 2050)
     return peak_guard(dsp.level(mix[:, pad:-pad], -24.5))
+
+
+def ending(celebration, final):
+    rng = np.random.default_rng(548 if celebration else 234)
+    notes = GALAXY_COMPLETE if celebration else BOX_FULL
+    length = 7.28 if celebration else 6.48
+    guitar = dsp.silence(length)
+    for start, note, touch in notes:
+        duration = 1.34 if start >= notes[-4][0] else .96
+        played_touch = touch * rng.uniform(.95, 1.04) if final else touch
+        voice = nylon_string(note, duration, played_touch, rng, final)
+        time = start + rng.uniform(-.014, .019) if final else start
+        dsp.place(guitar, dsp.pan(voice, (note - 60) * (.010 if final else .014)), time)
+
+    if celebration:
+        # Two sympathetic strings swell underneath the last arpeggio.
+        t = dsp.t_of(1.72)
+        envelope = dsp.attack(len(t), .25) * dsp.decay(len(t), 2.04)
+        for start, note, side in [(5.05, 69, -.24), (5.37, 74, .24)]:
+            frequency = midi(note) * (1 + .0012 * np.sin(2 * np.pi * 3.2 * t))
+            harmonic = dsp.sine(frequency) + .18 * np.exp(-t * 3.8) * dsp.sine(frequency * 2)
+            tone = dsp.fade(harmonic * envelope, .02, .27)
+            dsp.place(guitar, dsp.pan(tone * (.085 if final else .15), side), start)
+
+    room = dsp.space((.63 if celebration else .46) if final else .78, .017, .82, .65, seed=62)
+    mix = dsp.reverb(dsp.filt(guitar, "hp", 68), room, -22 if final else -17.5, 190, 2500)
+    mix = dsp.fade(dsp.dc_block(mix), .02, .20)
+    mix[:, 0] = mix[:, -1] = 0
+    return peak_guard(dsp.level(mix, -23.0))
 
 
 def merge(index, final):
@@ -144,13 +186,15 @@ def finish_effect(bus, highpass, target):
     return peak_guard(bus * dsp.db(target - dsp.loudness(padded)))
 
 
-def render(output):
+def render(output, endings_only=False):
     for name, final in [("pass1", False), ("pass2", True)]:
         folder = output / name
         folder.mkdir(parents=True, exist_ok=True)
-        files = {"quiet-strings": music(final), "box-pop": burst(final)}
-        files.update({f"sugar-snap-{i + 1}": merge(i, final) for i in range(3)})
-        files.update({f"picker-tick-{i + 1}": scan(i, final) for i in range(3)})
+        files = {"box-full": ending(False, final), "galaxy-complete": ending(True, final)}
+        if not endings_only:
+            files.update({"quiet-strings": music(final), "box-pop": burst(final)})
+            files.update({f"sugar-snap-{i + 1}": merge(i, final) for i in range(3)})
+            files.update({f"picker-tick-{i + 1}": scan(i, final) for i in range(3)})
         for cue, samples in files.items():
             sf.write(folder / f"{cue}.wav", samples.T, dsp.SR, subtype="PCM_16")
 
@@ -158,4 +202,6 @@ def render(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    render(parser.parse_args().output)
+    parser.add_argument("--endings-only", action="store_true", help="Render just the two ending cues.")
+    args = parser.parse_args()
+    render(args.output, args.endings_only)
