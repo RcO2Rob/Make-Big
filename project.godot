@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="Make Big"
-config/version="0.4.16"
+config/version="0.4.18"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="godot/app_userdata/Big Slice"
 config/custom_user_dir_name.macos="Godot/app_userdata/Big Slice"

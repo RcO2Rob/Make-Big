@@ -45,8 +45,18 @@ const SPACE_LIGHT = Color("a8b8e7")
 const SPACE_TIERS = [Food.Tier.MOON, Food.Tier.EARTH, Food.Tier.SUN]
 const SPACE_DROP_BAG = [
 	Food.Tier.MOON, Food.Tier.MOON, Food.Tier.MOON, Food.Tier.MOON, Food.Tier.MOON,
-	Food.Tier.EARTH, Food.Tier.EARTH, Food.Tier.EARTH, Food.Tier.SUN,
+	Food.Tier.EARTH, Food.Tier.EARTH, Food.Tier.EARTH,
 ]
+const NO_MERGE = -1
+const GALAXY_RESULT = -2
+const SPACE_MERGES = {
+	Food.Tier.MOON: Food.Tier.EARTH,
+	Food.Tier.EARTH: Food.Tier.SUN,
+	Food.Tier.SUN: Food.Tier.BLACK_HOLE,
+	Food.Tier.BLACK_HOLE: GALAXY_RESULT,
+}
+const SPACE_BLACK_HOLE_RANK = Food.Tier.SUN + 1
+const GALAXY_REVEAL_SECONDS = 1.45
 const LEVEL_GOALS = [Food.Tier.PIZZA, Food.Tier.PARTY_CAKE, Food.Tier.FRUIT_TART]
 const POINTS_PER_TIER = 10
 const BOMB_SCORE_STEP = 1000
@@ -69,14 +79,15 @@ const RIGHT_BUTTON = Rect2(170, 416, 106, 48)
 const SCORE_BOARD = Rect2(52, 511, 224, 65)
 const RESTART_BUTTON = Rect2(52, 594, 224, 43)
 const SOUND_BUTTON = Rect2(226, 20, 116, 32)
-const BOMB_BUTTON = Rect2(142, 648, 44, 44)
+const BOMB_BUTTON = Rect2(132, 648, 64, 64)
 const REPLAY_BUTTON = Rect2(PIVOT.x - 87, 315, 174, 41)
 const CONTINUE_BUTTON = Rect2(PIVOT.x - 139, 315, 151, 41)
 const WIN_REPLAY_BUTTON = Rect2(PIVOT.x + 22, 315, 117, 41)
+const GALAXY_REPLAY_BUTTON = Rect2(PIVOT.x - 87, 229, 174, 39)
 const CANCEL_RESTART_BUTTON = Rect2(PIVOT.x - 152, 371, 146, 43)
 const CONFIRM_RESTART_BUTTON = Rect2(PIVOT.x + 6, 371, 146, 43)
 
-enum Round { PLAYING, WON, LOST }
+enum Round { PLAYING, WON, LOST, GALAXY_WON }
 enum ClearEffect { IDLE, QUEUED, SCANNING }
 
 var bodies: Array[RigidBody2D] = []
@@ -123,6 +134,8 @@ var chain_count := 0
 var merge_time := -10.0
 var merge_at := Vector2.ZERO
 var easter_egg_found_at := -INF
+var galaxy_formed_at := 0.0
+var galaxy_origin := Vector2.ZERO
 var space_mode: bool:
 	get:
 		return not is_inf(easter_egg_found_at)
@@ -152,7 +165,7 @@ func _ready() -> void:
 	_add_wall(Vector2(RIGHT + half_wall, side_y), side_size)
 	_add_wall(Vector2(PIVOT.x, FLOOR + half_wall), Vector2(BOX_WIDTH + WALL_THICKNESS * 2, WALL_THICKNESS))
 	_load_progress()
-	_start_level(unlocked_level)
+	_start_level(0)
 	start_panel.size = CANVAS_SIZE
 	start_panel.display_font = DISPLAY_FONT
 	start_panel.text_font = text_font
@@ -268,6 +281,7 @@ func _restart() -> void:
 	chain_count = 0
 	merge_time = -10.0
 	easter_egg_found_at = -INF
+	galaxy_formed_at = 0.0
 	hint_time = 0.0
 	queue_redraw()
 
@@ -375,26 +389,29 @@ func _resolve_contacts() -> void:
 		if not bodies.has(first) or not bodies.has(second):
 			continue
 		var first_tier := _tier(first)
-		if first_tier != _tier(second) or first_tier == Food.Tier.BLACK_HOLE or first_tier == Food.Tier.SUN:
+		var tier := _merge_result(first_tier) if first_tier == _tier(second) else NO_MERGE
+		if tier == NO_MERGE:
 			_release_centered_stack(first, second)
 			continue
-		var tier := first_tier + 1
-		var radius: float = Food.RADII[tier]
 		var center := (first.position + second.position) * 0.5
+		if tier == GALAXY_RESULT:
+			_finish_galaxy(center)
+			break
+		var radius: float = Food.RADII[tier]
 		center.x = clampf(center.x, LEFT + radius + 0.5, RIGHT - radius - 0.5)
 		var depth_below_center := 0.0 if tier == Food.Tier.HALF_PIZZA else radius
 		center.y = minf(center.y, FLOOR - depth_below_center - 0.5)
 		var velocity := ((first.linear_velocity + second.linear_velocity) * 0.28).limit_length(210.0)
 		var spin := (first.angular_velocity + second.angular_velocity) * 0.30
 		chain_count = 1 + maxi(_recent_merge_depth(first), _recent_merge_depth(second))
-		if tier == Food.Tier.BLACK_HOLE:
+		if tier == Food.Tier.BLACK_HOLE and not space_mode:
 			_enter_space(center, velocity, spin)
 			break
 		_remove_food(first)
 		_remove_food(second)
 		_spawn_food(tier, center, velocity, spin, chain_count)
 		highest = maxi(highest, tier)
-		_add_merge_points(tier)
+		_add_merge_points(SPACE_BLACK_HOLE_RANK if tier == Food.Tier.BLACK_HOLE else tier)
 		game_audio.play_merge()
 		merge_at = center
 		merge_time = game_time
@@ -405,6 +422,11 @@ func _resolve_contacts() -> void:
 		if BONUS_DROP_CHANCES.has(tier) and not bonus_unlocked_on.has(tier):
 			bonus_unlocked_on[tier] = drops_made
 
+func _merge_result(tier: int) -> int:
+	if space_mode:
+		return SPACE_MERGES.get(tier, NO_MERGE)
+	return tier + 1 if tier <= Food.Tier.FRUIT_TART else NO_MERGE
+
 func _enter_space(center: Vector2, velocity: Vector2, spin: float) -> void:
 	# Include the two tarts in the burst, then place the surviving black hole.
 	_burst_bodies(bodies.duplicate())
@@ -412,7 +434,7 @@ func _enter_space(center: Vector2, velocity: Vector2, spin: float) -> void:
 	easter_egg_found_at = game_time
 	highest = Food.Tier.BLACK_HOLE
 	_add_merge_points(Food.Tier.BLACK_HOLE)
-	queue.assign([Food.Tier.EARTH, Food.Tier.MOON, Food.Tier.SUN])
+	queue.assign([Food.Tier.MOON, Food.Tier.MOON, Food.Tier.EARTH])
 	bag.clear()
 	bonus_unlocked_on.clear()
 	clear_effect = ClearEffect.IDLE
@@ -421,6 +443,21 @@ func _enter_space(center: Vector2, velocity: Vector2, spin: float) -> void:
 	merge_time = -10.0
 	hint_time = 0.0
 	overflow = 0.0
+
+func _finish_galaxy(center: Vector2) -> void:
+	_burst_bodies(bodies.duplicate())
+	round_state = Round.GALAXY_WON
+	galaxy_formed_at = game_time
+	galaxy_origin = center.clamp(BOX_INTERIOR.position, BOX_INTERIOR.end)
+	queue.clear()
+	clear_effect = ClearEffect.IDLE
+	tilt_time = 0.0
+	overflow = 0.0
+	merge_time = -10.0
+	_add_merge_points(SPACE_BLACK_HOLE_RANK + 1)
+
+func _galaxy_revealing() -> bool:
+	return round_state == Round.GALAXY_WON and game_time - galaxy_formed_at < GALAXY_REVEAL_SECONDS
 
 func _complete_level() -> void:
 	if level == LEVEL_GOALS.size() - 1:
@@ -644,7 +681,7 @@ func _dismiss_restart_prompt(confirmed: bool) -> void:
 	get_tree().paused = false
 	process_mode = Node.PROCESS_MODE_INHERIT
 	if confirmed:
-		_restart()
+		_start_level(0)
 	else:
 		queue_redraw()
 
@@ -691,8 +728,12 @@ func _input(event: InputEvent) -> void:
 				return
 		if round_state == Round.WON and CONTINUE_BUTTON.has_point(mouse):
 			_continue_after_win()
-		elif (round_state == Round.WON and WIN_REPLAY_BUTTON.has_point(mouse)) or (round_state == Round.LOST and REPLAY_BUTTON.has_point(mouse)):
-			_restart()
+		elif round_state == Round.WON and WIN_REPLAY_BUTTON.has_point(mouse):
+			_start_level(0)
+		elif round_state == Round.LOST and REPLAY_BUTTON.has_point(mouse):
+			_start_level(0)
+		elif round_state == Round.GALAXY_WON and not _galaxy_revealing() and GALAXY_REPLAY_BUTTON.has_point(mouse):
+			_start_level(0)
 		elif RESTART_BUTTON.has_point(mouse):
 			_request_restart()
 		elif SOUND_BUTTON.has_point(mouse):
@@ -717,8 +758,9 @@ func _input(event: InputEvent) -> void:
 					match round_state:
 						Round.WON:
 							_continue_after_win()
-						Round.LOST:
-							_restart()
+						Round.LOST, Round.GALAXY_WON:
+							if not _galaxy_revealing():
+								_start_level(0)
 						Round.PLAYING:
 							_drop()
 				KEY_Q, KEY_A:
@@ -737,6 +779,8 @@ func _draw() -> void:
 	_draw_right_panel()
 	draw_set_transform(PIVOT - PIVOT.rotated(tilt_angle), tilt_angle)
 	_draw_box()
+	if round_state == Round.GALAXY_WON:
+		_draw_galaxy()
 	_draw_aim()
 	for body in bodies:
 		_draw_food(body)
@@ -750,7 +794,7 @@ func _draw() -> void:
 		var available := index <= unlocked_level
 		var title: String = Food.NAMES[LEVEL_GOALS[index]] if available else "Locked"
 		_button(_level_tab(index), "%d   %s" % [index + 1, title], available, index == level)
-	if round_state != Round.PLAYING:
+	if round_state != Round.PLAYING and not _galaxy_revealing():
 		_draw_result()
 	if restart_prompt_open:
 		_draw_restart_prompt()
@@ -770,7 +814,7 @@ func _draw_left_panel() -> void:
 	_label(Vector2(52, 299), "Merge matching worlds." if space_mode else "Drop matching foods.", 18, INK, bold_font)
 	var goal_text := "Make a %s." % Food.NAMES[_goal_tier()]
 	if space_mode:
-		goal_text = EASTER_EGG_TITLE
+		goal_text = "Easter Egg · Galaxy" if round_state == Round.GALAXY_WON else EASTER_EGG_TITLE
 	elif endless_mode:
 		goal_text = "Keep merging for points."
 	_label(Vector2(52, 324), goal_text, 17, MUTED)
@@ -792,7 +836,7 @@ func _draw_left_panel() -> void:
 		draw_circle(Vector2(57, 486), 3.5, TOMATO if available else Color("ba9d7a"), true, -1, true)
 		_label(Vector2(68, 491), tilt_label, 14, MUTED, bold_font)
 	_draw_scoreboard()
-	_button(RESTART_BUTTON, "P   Restart level", true)
+	_button(RESTART_BUTTON, "P   Restart game", true)
 	_draw_bomb_button()
 
 func _draw_bomb_button() -> void:
@@ -814,7 +858,8 @@ func _draw_bomb_button() -> void:
 		ink = CLEAR_INK
 	draw_rect(BOMB_BUTTON, fill)
 	draw_rect(BOMB_BUTTON, border, false, 1.0)
-	var center := BOMB_BUTTON.get_center() + Vector2(-3, 4)
+	draw_set_transform(BOMB_BUTTON.get_center(), 0.0, Vector2.ONE * 1.5)
+	var center := Vector2(-3, 4)
 	draw_circle(center, 9.5, ink, true, -1, true)
 	draw_arc(center, 6.1, 3.38, 4.52, 10, Color(fill, 0.62), 1.35, true)
 	var cap := center + Vector2(4, -8)
@@ -823,12 +868,13 @@ func _draw_bomb_button() -> void:
 	draw_polyline(PackedVector2Array([cap, cap + Vector2(2, -5), spark]), ink, 1.8, true)
 	draw_line(spark + Vector2(-2, 1), spark + Vector2(3, -2), ink, 1.35, true)
 	draw_line(spark + Vector2(0, 3), spark + Vector2(1, -4), ink, 1.35, true)
+	draw_set_transform(Vector2.ZERO)
 	var count_text := str(bomb_count)
-	var badge_width := maxf(18.0, bold_font.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 8.0)
+	var badge_width := maxf(22.0, bold_font.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 10.0)
 	var badge_center := BOMB_BUTTON.position + Vector2(BOMB_BUTTON.size.x, 2)
-	var badge := Rect2(badge_center - Vector2(badge_width * 0.5, 9), Vector2(badge_width, 18))
+	var badge := Rect2(badge_center - Vector2(badge_width * 0.5, 11), Vector2(badge_width, 22))
 	draw_rect(badge, CLEAR_INK if bomb_count > 0 else Color("e9d9be"))
-	_center_label(badge_center.x, badge_center.y + 4.0, count_text, 12, SHEET if bomb_count > 0 else MUTED, bold_font)
+	_center_label(badge_center.x, badge_center.y + 5.0, count_text, 14, SHEET if bomb_count > 0 else MUTED, bold_font)
 
 func _draw_scoreboard() -> void:
 	draw_rect(SCORE_BOARD, Color("f1e1c3"))
@@ -857,6 +903,8 @@ func _draw_right_panel() -> void:
 			_draw_tier_row(panel_x, 153.0 + index * 55.0, tier, 15.0 + index * 3.0, tier == highest)
 		_label(Vector2(panel_x, 371), "EASTER EGG", 13, EASTER_EGG_INK, bold_font)
 		_draw_tier_row(panel_x, 389.0, Food.Tier.BLACK_HOLE, 23.0, true)
+		_label(Vector2(panel_x, 467), "Two Suns make a Black Hole.", 14, MUTED, bold_font)
+		_label(Vector2(panel_x, 491), "Two Black Holes form a Galaxy.", 14, MUTED, bold_font)
 		return
 	_label(Vector2(panel_x, 135), "MERGE ORDER", 13, TOMATO, bold_font)
 	var goal := _goal_tier()
@@ -886,16 +934,12 @@ func _draw_box() -> void:
 	for y in range(123, int(FLOOR) + 1, 14):
 		draw_line(Vector2(LEFT - 13, y), Vector2(LEFT - 3, y), Color("c16c46"), 1.0)
 		draw_line(Vector2(RIGHT + 3, y), Vector2(RIGHT + 13, y), Color("c16c46"), 1.0)
-	draw_rect(Rect2(LEFT + 1, BOX_TOP, BOX_WIDTH - 2, LIMIT - BOX_TOP), Color("30385a") if space_mode else Color("fae9c7"))
+	if round_state != Round.GALAXY_WON:
+		draw_rect(Rect2(LEFT + 1, BOX_TOP, BOX_WIDTH - 2, LIMIT - BOX_TOP), Color("30385a") if space_mode else Color("fae9c7"))
 	if space_mode:
 		_draw_star_field()
-	var line_base := SPACE_LIGHT if space_mode else Color("c58d68")
-	var line_color := line_base.lerp(TOMATO, clampf(overflow * 2.0, 0.0, 1.0))
-	draw_dashed_line(Vector2(LEFT + 5, LIMIT), Vector2(RIGHT - 5, LIMIT), line_color, 1.6, 7.0, true, true)
-	if overflow > 0.0:
-		draw_rect(Rect2(LEFT + 3, LIMIT - 4, (BOX_WIDTH - 6) * overflow / OVERFLOW_SECONDS, 4), TOMATO)
-	else:
-		_label(Vector2(LEFT + 10, LIMIT + 18), "FILL LINE", 10, SPACE_LIGHT if space_mode else Color("915b43"), bold_font)
+	if round_state != Round.GALAXY_WON:
+		_draw_fill_line()
 	if not space_mode:
 		var stamp := Color(0.64, 0.31, 0.15, 0.12)
 		draw_arc(PIVOT + Vector2(0, 2), 101, 0, TAU, 72, stamp, 1.5, true)
@@ -903,6 +947,24 @@ func _draw_box() -> void:
 		_center_label(PIVOT.x, PIVOT.y + 17, "Make Big", 34, stamp, DISPLAY_FONT)
 	for i in range(6):
 		draw_rect(Rect2(PIVOT.x - 36 + i * 11, FLOOR + 18 + (i % 2) * 3, 6, 3), Color("f3b684"))
+
+func _draw_fill_line() -> void:
+	var line_base := SPACE_LIGHT if space_mode else Color("c58d68")
+	var line_color := line_base.lerp(TOMATO, clampf(overflow * 2.0, 0.0, 1.0))
+	draw_dashed_line(Vector2(LEFT + 5, LIMIT), Vector2(RIGHT - 5, LIMIT), line_color, 1.6, 7.0, true, true)
+	if overflow > 0.0:
+		draw_rect(Rect2(LEFT + 3, LIMIT - 4, (BOX_WIDTH - 6) * overflow / OVERFLOW_SECONDS, 4), TOMATO)
+	else:
+		_label(Vector2(LEFT + 10, LIMIT + 18), "FILL LINE", 10, SPACE_LIGHT if space_mode else Color("915b43"), bold_font)
+
+func _draw_galaxy() -> void:
+	var age := game_time - galaxy_formed_at
+	var growth := smoothstep(0.0, GALAXY_REVEAL_SECONDS, age)
+	var radius := lerpf(20.0, BOX_WIDTH * 0.45, growth)
+	var margin := Vector2(radius, radius * 0.70) + Vector2(8, 8)
+	var center := galaxy_origin.lerp(Vector2(PIVOT.x, 497), growth)
+	center = center.clamp(BOX_INTERIOR.position + margin, BOX_INTERIOR.end - margin)
+	Food.galaxy(self, center, radius, -0.5 + growth * 1.24 + age * 0.06, lerpf(0.45, 1.0, growth))
 
 func _draw_star_field() -> void:
 	for index in range(80):
@@ -929,7 +991,8 @@ func _draw_aim() -> void:
 		guide = Color("ff9a94") if space_mode else TOMATO
 	var depth_below_center := 0.0 if queue[0] == Food.Tier.HALF_PIZZA else radius
 	draw_dashed_line(point + Vector2(0, depth_below_center + 4), Vector2(point.x, FLOOR - 3), Color(guide, 0.65), 1, 5, true, true)
-	Food.piece(self, point, radius, queue[0], 0, 0.34 if blocked or drop_cooldown > 0.0 else 0.91)
+	var opacity := 0.58 if space_mode else 0.91
+	Food.piece(self, point, radius, queue[0], 0, 0.34 if blocked or drop_cooldown > 0.0 else opacity)
 	if hint_time > 0.0:
 		_label(Vector2(RIGHT - 152, LIMIT - 10), "Try another spot", 13, Color("ff9a94") if space_mode else TOMATO, bold_font)
 
@@ -1013,6 +1076,15 @@ func _draw_easter_egg_banner() -> void:
 	_center_label(PIVOT.x, 88, EASTER_EGG_TITLE, 20, Color(SHEET, opacity), DISPLAY_FONT)
 
 func _draw_result() -> void:
+	if round_state == Round.GALAXY_WON:
+		var galaxy_panel := Rect2(PIVOT.x - 153, 131, 306, 149)
+		draw_rect(Rect2(galaxy_panel.position + Vector2(4, 5), galaxy_panel.size), Color("171b30"))
+		draw_rect(galaxy_panel, EASTER_EGG_INK)
+		draw_rect(galaxy_panel, Color("d0a181"), false, 2.0)
+		_center_label(PIVOT.x, 185, "Galaxy complete!", 35, SHEET, DISPLAY_FONT)
+		_center_label(PIVOT.x, 211, "Final score  %d" % score, 16, SPACE_LIGHT, bold_font)
+		_button(GALAXY_REPLAY_BUTTON, "Play again", true, true)
+		return
 	var panel := Rect2(PIVOT.x - 153, 185, 306, 188)
 	var title := "Box is full"
 	var subtitle := "Food stayed above the fill line."
@@ -1036,7 +1108,7 @@ func _draw_restart_prompt() -> void:
 	draw_rect(Rect2(panel.position + Vector2(5, 7), panel.size), Color(0.25, 0.12, 0.06, 0.18))
 	draw_rect(panel, SHEET)
 	draw_rect(panel, TOMATO, false, 2.0)
-	_center_label(PIVOT.x, 309, "Restart level?", 30, TOMATO, DISPLAY_FONT)
+	_center_label(PIVOT.x, 309, "Restart from level 1?", 30, TOMATO, DISPLAY_FONT)
 	_center_label(PIVOT.x, 344, "Your current run will be lost.", 17, INK, text_font)
 	_button(CANCEL_RESTART_BUTTON, "Esc   Cancel", true)
 	_button(CONFIRM_RESTART_BUTTON, "Enter   Restart", true, true)

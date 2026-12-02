@@ -294,3 +294,36 @@ static func _sun(canvas: CanvasItem, center: Vector2, radius: float, angle: floa
 	canvas.draw_circle(center + Vector2(-0.08, -0.08).rotated(angle) * radius, radius * 0.64, _ink(Color("ffcd68"), alpha), true, -1, true)
 	canvas.draw_arc(center, radius * 0.67, angle + 3.25, angle + 5.0, 26, _ink(Color("ffedaa"), alpha), maxf(0.9, radius * 0.038), true)
 	canvas.draw_arc(center + Vector2(0.06, -0.04).rotated(angle) * radius, radius * 0.39, angle + 0.35, angle + 2.1, 20, _ink(Color("f29a44"), alpha), maxf(0.9, radius * 0.055), true)
+
+static func galaxy(canvas: CanvasItem, center: Vector2, radius: float, angle: float, alpha: float) -> void:
+	var colors := [Color("e5a6c9"), Color("9dbaef"), Color("eaa57d")]
+	for arm in range(colors.size()):
+		var color: Color = colors[arm]
+		var phase := angle + arm * TAU / colors.size()
+		var trail := PackedVector2Array([center])
+		for index in range(1, 53):
+			var distance := float(index) / 52.0
+			trail.append(center + _galaxy_offset(phase, distance) * radius)
+		canvas.draw_polyline(trail, _ink(color, 0.11 * alpha), radius * 0.072, true)
+		canvas.draw_polyline(trail, _ink(color, 0.18 * alpha), radius * 0.025, true)
+		for index in range(138):
+			var sample := float(index + arm * 138)
+			var distance := fposmod(sin(sample * 127.1 + 6.3) * 43758.5453, 1.0) * 0.92 + 0.04
+			var scatter := fposmod(sin(sample * 269.5 + 1.2) * 24634.6345, 1.0) - 0.5
+			var spread := scatter * (0.94 - distance * 0.40)
+			var point := center + _galaxy_offset(phase + spread, distance) * radius
+			var size := radius * (0.0035 + (index % 5) * 0.0015)
+			var tint := Color("fff3cb") if index % 7 == 0 else color
+			if index % 6 == 0:
+				canvas.draw_circle(point, size * 3.0, _ink(color, 0.09 * alpha), true, -1, true)
+			canvas.draw_circle(point, size, _ink(tint, (0.43 + (index % 6) * 0.083) * alpha), true, -1, true)
+
+	for layer in range(6, 0, -1):
+		canvas.draw_circle(center, radius * (0.025 + layer * 0.017), _ink(Color("ffbd94"), 0.10 * alpha), true, -1, true)
+	canvas.draw_circle(center, radius * 0.049, _ink(Color("ffe3aa"), 0.85 * alpha), true, -1, true)
+	canvas.draw_circle(center, radius * 0.022, _ink(Color("fff6da"), alpha), true, -1, true)
+
+static func _galaxy_offset(phase: float, distance: float) -> Vector2:
+	var direction := Vector2.from_angle(phase + 4.8 * distance)
+	direction.y *= 0.61
+	return direction.rotated(-0.27) * distance
