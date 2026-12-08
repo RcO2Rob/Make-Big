@@ -4,7 +4,7 @@ A physics-based food merge game built with Godot. Drop matching foods into a piz
 
 ## 游戏玩法
 
-打开游戏后先看操作说明，点 `Start Game` 或按回车、空格进入教学关。确认 `Start training` 后，按弹出的提示练习瞄准、倾斜、合成和炸弹，再自动进入第 1 关。
+打开游戏后先看操作说明，点 `Start Game` 或按回车、空格进入教学关。确认 `Start training` 后，按弹出的提示练习瞄准、倾斜、合成和炸弹，再自动进入第 1 关。也可以点 `Skip training` 或按 `Esc` 直接进入第 1 关。
 
 把食物放进披萨盒。两颗同类碰到就会合成，顺序是圆糖、曲奇、寿司卷、甜甜圈、华夫饼、汉堡、半张披萨、整张披萨、派对蛋糕、巨型水果挞。半张披萨是半圆形，既能沿弧边滚动，也能沿切边滑动。食物在虚线以上停留太久，本关失败。
 

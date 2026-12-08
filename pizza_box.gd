@@ -91,7 +91,8 @@ const SOUND_BUTTON = Rect2(MERGE_PANEL_X, 744, 103, 34)
 const BOMB_BUTTON = Rect2(RIGHT + BOX_FRAME - 64, 17, 64, 64)
 const REPLAY_BUTTON = Rect2(PIVOT.x - 87, 315, 174, 41)
 const TRAINING_PANEL = Rect2(PIVOT.x - 231, BOX_TOP + 124, 462, 138)
-const TRAINING_INTRO_BUTTON = Rect2(PIVOT.x - 106, TRAINING_PANEL.position.y + 125, 212, 48)
+const TRAINING_INTRO_BUTTON = Rect2(PIVOT.x - 193, TRAINING_PANEL.position.y + 125, 186, 48)
+const SKIP_TRAINING_BUTTON = Rect2(PIVOT.x + 7, TRAINING_INTRO_BUTTON.position.y, 186, 48)
 const WIN_PANEL = Rect2(PIVOT.x - 230, 185, 460, 234)
 const CONTINUE_BUTTON = Rect2(WIN_PANEL.position + Vector2(24, 151), Vector2(242, 57))
 const END_RUN_BUTTON = Rect2(WIN_PANEL.position + Vector2(278, 151), Vector2(158, 57))
@@ -254,9 +255,12 @@ func _advance_training() -> void:
 				_set_training_step(Training.BOMB)
 		Training.COMPLETE:
 			if game_time - clear_burst_at >= CLEAR_BURST_SECONDS + 1.0:
-				game_audio.stop_music()
-				_start_level(0)
-				level_start_at = game_time
+				_start_game_after_training()
+
+func _start_game_after_training() -> void:
+	game_audio.stop_music()
+	_start_level(0)
+	level_start_at = game_time
 
 func _create_food_shapes() -> void:
 	for tier in range(Food.RADII.size()):
@@ -851,8 +855,10 @@ func _input(event: InputEvent) -> void:
 			_start_level(0)
 		elif round_state == Round.GALAXY_WON and not _galaxy_revealing() and GALAXY_REPLAY_BUTTON.has_point(mouse):
 			_start_level(0)
-		elif training == Training.INTRO and TRAINING_INTRO_BUTTON.has_point(mouse):
+		elif training == Training.INTRO and TRAINING_INTRO_BUTTON.has_point(mouse - _training_popup_offset()):
 			_set_training_step(Training.AIM_LEFT)
+		elif training == Training.INTRO and SKIP_TRAINING_BUTTON.has_point(mouse - _training_popup_offset()):
+			_start_game_after_training()
 		elif HELP_BUTTON.has_point(mouse):
 			_open_help()
 		elif RESTART_BUTTON.has_point(mouse):
@@ -872,9 +878,14 @@ func _input(event: InputEvent) -> void:
 			aim_x = clampf(aim_x + (step if event.keycode == KEY_RIGHT else -step), LEFT, RIGHT)
 			_track_training_aim()
 		elif not event.echo:
-			if training == Training.INTRO and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
-				_set_training_step(Training.AIM_LEFT)
-				return
+			if training == Training.INTRO:
+				match event.keycode:
+					KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+						_set_training_step(Training.AIM_LEFT)
+						return
+					KEY_ESCAPE:
+						_start_game_after_training()
+						return
 			match event.keycode:
 				KEY_SPACE:
 					match round_state:
@@ -1018,6 +1029,11 @@ func _draw_right_panel() -> void:
 		if tier < goal:
 			draw_line(Vector2(panel_x, row_y + 53), Vector2(UI_RIGHT, row_y + 53), Color("dec8a5"), 1.0)
 
+func _training_popup_offset() -> Vector2:
+	var age := game_time - (level_start_at if training == Training.NONE else training_prompt_at)
+	var progress := clampf(age / 0.23, 0.0, 1.0)
+	return Vector2(0, -22.0 * pow(1.0 - progress, 3.0))
+
 func _draw_training_popup() -> void:
 	if training == Training.NONE and game_time - level_start_at >= LEVEL_START_SECONDS:
 		return
@@ -1057,9 +1073,7 @@ func _draw_training_popup() -> void:
 			lines.assign(["Get ready for level 1."])
 	if training >= Training.AIM_LEFT and training <= Training.BOMB:
 		heading = "STEP %d / 6" % (training - Training.AIM_LEFT + 1)
-	var age := game_time - (level_start_at if training == Training.NONE else training_prompt_at)
-	var progress := clampf(age / 0.23, 0.0, 1.0)
-	var lift := Vector2(0, -22.0 * pow(1.0 - progress, 3.0))
+	var lift := _training_popup_offset()
 	var panel := TRAINING_PANEL
 	if training == Training.INTRO:
 		panel.size.y = 195.0
@@ -1073,9 +1087,8 @@ func _draw_training_popup() -> void:
 	for index in range(lines.size()):
 		_center_label(PIVOT.x, panel.position.y + 97 + index * 22, lines[index], 16, MUTED, bold_font)
 	if training == Training.INTRO:
-		var button := TRAINING_INTRO_BUTTON
-		button.position += lift
-		_button(button, "Start training", true, true, 20)
+		_button(Rect2(TRAINING_INTRO_BUTTON.position + lift, TRAINING_INTRO_BUTTON.size), "Start training", true, true, 20)
+		_button(Rect2(SKIP_TRAINING_BUTTON.position + lift, SKIP_TRAINING_BUTTON.size), "Esc   Skip training", true, false, 17)
 
 func _draw_training_target() -> void:
 	if training == Training.AIM_LEFT or training == Training.AIM_RIGHT:
