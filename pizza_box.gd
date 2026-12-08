@@ -842,11 +842,6 @@ func _input(event: InputEvent) -> void:
 			_track_training_aim()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var mouse: Vector2 = event.position
-		for index in range(LEVEL_GOALS.size()):
-			if _level_tab(index).has_point(mouse):
-				if training == Training.NONE and index <= unlocked_level and index != level:
-					_start_level(index)
-				return
 		if round_state == Round.WON and CONTINUE_BUTTON.has_point(mouse):
 			_continue_after_win()
 		elif round_state == Round.WON and END_RUN_BUTTON.has_point(mouse):
@@ -930,10 +925,9 @@ func _draw() -> void:
 	_button(SOUND_BUTTON, "Sound off" if game_audio.muted else "Sound on", true)
 	_button(RESTART_BUTTON, "Restart", true)
 	if training == Training.NONE:
-		_label(Vector2(MERGE_PANEL_X, 35), "LEVELS", 12, MUTED, bold_font)
+		_label(Vector2(MERGE_PANEL_X, 35), "LEVEL PROGRESS", 12, MUTED, bold_font)
 		for index in range(LEVEL_GOALS.size()):
-			var available := index <= unlocked_level
-			_button(_level_tab(index), str(index + 1), available, index == level)
+			_draw_level_marker(index, index == level)
 	if round_state != Round.PLAYING and not _galaxy_revealing():
 		_draw_result()
 	if restart_prompt_open:
@@ -1317,6 +1311,16 @@ func _draw_restart_prompt() -> void:
 	_center_label(PIVOT.x, 344, "Your current run will be lost.", 17, INK, text_font)
 	_button(CANCEL_RESTART_BUTTON, "Esc   Cancel", true)
 	_button(CONFIRM_RESTART_BUTTON, "Enter   Restart", true, true)
+
+func _draw_level_marker(index: int, current: bool) -> void:
+	var box := _level_tab(index)
+	var reached := index <= level
+	var fill := TOMATO if current else (Color("f2e3c7") if reached else Color("f6ecd8"))
+	var border := fill if current else (Color("bc9a73") if reached else Color("decbac"))
+	var ink := SHEET if current else (INK if reached else Color("90765e"))
+	draw_rect(box, fill)
+	draw_rect(box, border, false, 1.0)
+	_center_label(box.get_center().x, box.get_center().y + 5, str(index + 1), 15, ink, bold_font)
 
 func _button(box: Rect2, content: String, enabled: bool, primary: bool = false, font_size: int = 15) -> void:
 	var hover := enabled and box.has_point(get_global_mouse_position())
