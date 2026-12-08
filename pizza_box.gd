@@ -95,7 +95,9 @@ const TRAINING_INTRO_BUTTON = Rect2(PIVOT.x - 106, TRAINING_PANEL.position.y + 1
 const WIN_PANEL = Rect2(PIVOT.x - 230, 185, 460, 234)
 const CONTINUE_BUTTON = Rect2(WIN_PANEL.position + Vector2(24, 151), Vector2(242, 57))
 const END_RUN_BUTTON = Rect2(WIN_PANEL.position + Vector2(278, 151), Vector2(158, 57))
-const GALAXY_REPLAY_BUTTON = Rect2(PIVOT.x - 87, 229, 174, 39)
+const GALAXY_MESSAGE = "You deserve the whole galaxy."
+const GALAXY_RESULT_PANEL = Rect2(PIVOT.x - 274.0, PIVOT.y - 198.0, 548.0, 177.0)
+const GALAXY_REPLAY_BUTTON = Rect2(GALAXY_RESULT_PANEL.position + Vector2(178, 119), Vector2(192, 43))
 const CANCEL_RESTART_BUTTON = Rect2(PIVOT.x - 152, 371, 146, 43)
 const CONFIRM_RESTART_BUTTON = Rect2(PIVOT.x + 6, 371, 146, 43)
 
@@ -1245,13 +1247,12 @@ func _draw_easter_egg_banner() -> void:
 
 func _draw_result() -> void:
 	if round_state == Round.GALAXY_WON:
-		var galaxy_panel := Rect2(PIVOT.x - 153, 131, 306, 149)
-		draw_rect(Rect2(galaxy_panel.position + Vector2(4, 5), galaxy_panel.size), Color("171b30"))
-		draw_rect(galaxy_panel, EASTER_EGG_INK)
-		draw_rect(galaxy_panel, Color("d0a181"), false, 2.0)
-		_center_label(PIVOT.x, 185, "Galaxy complete!", 35, SHEET, DISPLAY_FONT)
-		_center_label(PIVOT.x, 211, "Final score  %d" % score, 16, SPACE_LIGHT, bold_font)
-		_button(GALAXY_REPLAY_BUTTON, "Play again", true, true)
+		var panel := GALAXY_RESULT_PANEL
+		draw_rect(Rect2(panel.position + Vector2(4, 5), panel.size), Color(Color("171b30"), 0.18))
+		draw_rect(panel, Color(EASTER_EGG_INK, 0.72))
+		draw_rect(panel, Color(Color("d0a181"), 0.62), false, 2.0)
+		_draw_galaxy_message(panel)
+		_button(GALAXY_REPLAY_BUTTON, "Congratulation", true, true, 17)
 		return
 	var won := round_state == Round.WON
 	var panel := WIN_PANEL if won else Rect2(PIVOT.x - 153, 185, 306, 188)
@@ -1267,6 +1268,30 @@ func _draw_result() -> void:
 		_center_label(PIVOT.x, 241, "Box is full", 32, TOMATO, DISPLAY_FONT)
 		_center_label(PIVOT.x, 279, "Food stayed above the fill line.", 17, INK, text_font)
 		_button(REPLAY_BUTTON, "Try again", true, true)
+
+func _draw_galaxy_message(panel: Rect2) -> void:
+	var font_size := 42
+	var preferred_width := DISPLAY_FONT.get_string_size(GALAXY_MESSAGE, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var available_width := panel.size.x - 48.0
+	font_size = floori(font_size * minf(1.0, available_width / preferred_width))
+	var half_width := DISPLAY_FONT.get_string_size(GALAXY_MESSAGE, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * 0.5
+	var center_x := panel.get_center().x
+	var baseline := panel.position.y + 65.0
+	var arch_height := 23.0
+	for index in range(GALAXY_MESSAGE.length()):
+		var character := GALAXY_MESSAGE.substr(index, 1)
+		if character == " ":
+			continue
+		var width := DISPLAY_FONT.get_string_size(character, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var prefix := GALAXY_MESSAGE.substr(0, index + 1)
+		var prefix_width := DISPLAY_FONT.get_string_size(prefix, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var x := prefix_width - width * 0.5 - half_width
+		var along_arch := x / half_width
+		var y := baseline + arch_height * along_arch * along_arch
+		var rotation := atan(2.0 * arch_height * along_arch / half_width)
+		draw_set_transform(Vector2(center_x + x, y), rotation)
+		_label(Vector2(-width * 0.5, 0), character, font_size, Color(SHEET, 0.94), DISPLAY_FONT)
+	draw_set_transform(Vector2.ZERO)
 
 func _draw_restart_prompt() -> void:
 	var panel := Rect2(PIVOT.x - 168, 253, 336, 184)

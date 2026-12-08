@@ -20,8 +20,13 @@ var bold_font: Font
 var play_button: Button
 var layout_offset: Vector2
 var help_mode := false
+var game_title: String
+var game_title_size: int
 
 func _ready() -> void:
+	game_title = str(ProjectSettings.get_setting("application/config/name"))
+	var title_width := display_font.get_string_size(game_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 96).x
+	game_title_size = floori(96.0 * minf(1.0, 408.0 / title_width))
 	layout_offset = (size - DESIGN_SIZE) * 0.5
 	play_button = Button.new()
 	play_button.text = "Start Game"
@@ -70,7 +75,7 @@ func _draw() -> void:
 	draw_set_transform(layout_offset)
 	draw_style_box(_surface(Color("14392f"), 30), Rect2(CARD.position + Vector2(0, 10), CARD.size))
 	draw_style_box(_surface(CREAM, 30, Color("593b2b"), 2), CARD)
-	_text(Vector2(134, 236), "How to play" if help_mode else "Make Big", 68 if help_mode else 96, TOMATO, display_font)
+	_text(Vector2(134, 236), "How to play" if help_mode else game_title, 68 if help_mode else game_title_size, TOMATO, display_font)
 	_text(Vector2(138, 279), "Drop and merge matching pieces." if help_mode else "Merge matching foods into a pizza.", 23, INK, bold_font)
 	draw_line(Vector2(138, 301), Vector2(496, 301), BORDER, 2.0, true)
 

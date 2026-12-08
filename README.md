@@ -1,4 +1,4 @@
-# Make Big
+# Candy 2 Galaxy
 
 A physics-based food merge game built with Godot. Drop matching foods into a pizza box, tilt them together, and see how big you can make them.
 
@@ -21,9 +21,9 @@ A physics-based food merge game built with Godot. Drop matching foods into a piz
 - 用鼠标在盒内瞄准并点击投放。也可以用方向键瞄准、空格投放。
 - `Q` 向左倾，`E` 向右倾。每投一颗补充一次机会。
 - 点左下角的 `Help` 或按 `H` 暂停并查看说明。按 `H`、`Esc` 或点 `Resume Game` 继续本局。
-- 首次投放后开始播放背景音乐。盒满或合成银河时各播放一段结尾音乐。按 `M` 或点击声音按钮可静音。
+- 首次投放后开始播放背景音乐。盒满或合成银河时各播放一段结尾音乐。银河出现后，画面会显示 “You deserve the whole galaxy.”按 `M` 或点击声音按钮可静音。
 - 盒子上方显示手上待投放的食物。`P` 打开重开确认。确认后从第 1 关开始，按 `Esc` 取消并继续。
 
 ## 运行与导出
 
-在 Godot 4.7 中打开根目录的 `project.godot`，按 `F5` 运行。自行导出时，先创建 `builds/` 目录，再选用自带的 macOS 导出预设生成 `Make Big.app`。
+在 Godot 4.7 中打开根目录的 `project.godot`，按 `F5` 运行。自行导出时，先创建 `builds/` 目录，再选用自带的 macOS 导出预设生成 `Candy 2 Galaxy.app`。
