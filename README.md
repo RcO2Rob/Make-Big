@@ -2,28 +2,30 @@
 
 A physics-based food merge game built with Godot. Drop matching foods into a pizza box, tilt them together, and see how big you can make them.
 
-## 游戏玩法
+## How to play
 
-打开游戏后先看操作说明，点 `Start Game` 或按回车、空格进入教学关。确认 `Start training` 后，按弹出的提示练习瞄准、倾斜、合成和炸弹，再自动进入第 1 关。也可以点 `Skip training` 或按 `Esc` 直接进入第 1 关。
+Choose `Start Game` or press Enter or Space on the opening screen. Choose `Start training` to practice aiming, tilting, merging, and using a bomb. Level 1 starts when you finish. Choose `Skip training` or press Esc to go straight to Level 1.
 
-把食物放进披萨盒。两颗同类碰到就会合成，顺序是圆糖、曲奇、寿司卷、甜甜圈、华夫饼、汉堡、半张披萨、整张披萨、派对蛋糕、巨型水果挞。半张披萨是半圆形，既能沿弧边滚动，也能沿切边滑动。食物在虚线以上停留太久，本关失败。
+Drop food into the pizza box. Two matching pieces merge when they touch. The food grows from candy to cookie, sushi, doughnut, waffle, burger, half pizza, whole pizza, party cake, and fruit tart. A half pizza can roll on its curved side or slide on its flat edge. The run ends if food stays above the dashed line for too long.
 
-开局投放圆糖和曲奇。寿司、甜甜圈、华夫饼和汉堡首次合成后从低概率加入掉落池。随着后续投放，圆糖和曲奇逐渐变少。随机掉落最大是汉堡，半张披萨及以上的食物靠合成获得。
+Candy and cookies are the first pieces you drop. Sushi, doughnuts, waffles, and burgers each gain a small chance of appearing once you make them. That chance rises with more drops. A burger is the largest piece you can drop. Half pizzas and larger pieces come from merges.
 
-每次合成得分，产出的食物级别越高，得分越多。计时从第一次投放开始，结束于通关或失败。最高分会保存在本机。
+Each merge earns points based on the piece it creates. The timer starts on your first drop, and the game saves your best score on your device.
 
-- 第 1 关合出整张披萨。第 2 关用两张整披萨合成派对蛋糕。第 3 关用两个派对蛋糕合成巨型水果挞。盒内食物、分数和计时会延续到下一关。
-- 合出巨型水果挞后，可点 `Continue challenge` 或按空格，在同一个盒子里继续合成。点 `End run` 结束本局并返回开场页。
-- 第 3 关通关后会出现一条彩蛋提示。发现彩蛋后，盒里的食物会爆开，并进入有独立终点的掉落阶段。分数和计时会延续。
-- 开局有 0 个炸弹。每累计 1000 分奖励 1 个，未使用的炸弹可以带到下一关。点击炸弹图标或按 `F` 消耗 1 个，跑马灯带声音走 3 秒，在小于整张披萨的食物中随机锁定约四分之一，再爆炸清除。
-- 顶部的数字显示本局进度。达成本关目标会自动进入下一关，保留盒内食物、分数和计时。
+- Make a whole pizza in Level 1, a party cake in Level 2, and a fruit tart in Level 3. The numbers at the top show your progress. The first two goals advance the level automatically, and you keep the same board, score, time, and unused bombs.
+- After making a fruit tart, choose `Continue challenge` or press Space to keep playing on the same board. Choose `End run` to return to the opening screen.
+- The Level 3 result screen hints at a secret. Finding it clears the food from the box and opens a new drop sequence with its own ending. Your score and time carry over.
+- Making a galaxy reveals the message “You deserve the whole galaxy.”
+- You start with zero bombs and earn one every 1,000 points. Click the bomb icon or press `F` to use one. After a three-second scan, it clears about a quarter of the eligible pieces at random. In the food levels, pieces smaller than a whole pizza are eligible.
 
-- 用鼠标在盒内瞄准并点击投放。也可以用方向键瞄准、空格投放。
-- `Q` 向左倾，`E` 向右倾。每投一颗补充一次机会。
-- 点左下角的 `Help` 或按 `H` 暂停并查看说明。按 `H`、`Esc` 或点 `Resume Game` 继续本局。
-- 首次投放后开始播放背景音乐。盒满或合成银河时各播放一段结尾音乐。银河出现后，画面会显示 “You deserve the whole galaxy.”按 `M` 或点击声音按钮可静音。
-- 盒子上方显示手上待投放的食物。`P` 打开重开确认。确认后从第 1 关开始，按 `Esc` 取消并继续。
+## Controls
 
-## 运行与导出
+- Move the mouse inside the box to aim and click to drop. You can also aim with the arrow keys and drop with Space. The piece in hand appears above the box.
+- Press `Q` to tilt left or `E` to tilt right. Each successful drop gives you one tilt.
+- Click `Help` or press `H` to pause and see the controls. Press `H` or Esc, or choose `Resume Game`, to continue.
+- Background music starts on your first drop. The full box and galaxy endings each have their own music. Press `M` or click the sound button to toggle sound.
+- Press `P` to open the restart prompt. Confirm to start at Level 1 or press Esc to keep playing.
 
-在 Godot 4.7 中打开根目录的 `project.godot`，按 `F5` 运行。自行导出时，先创建 `builds/` 目录，再选用自带的 macOS 导出预设生成 `Candy 2 Galaxy.app`。
+## Run and export
+
+Open `project.godot` in Godot 4.7 and press `F5` to run the game. To export a macOS build, create a `builds/` folder and use the included macOS export preset to generate `Candy 2 Galaxy.app`.
